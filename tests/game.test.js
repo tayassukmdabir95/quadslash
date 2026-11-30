@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { blankBoard, findWinningCells, createGame, playMove, nextRound, rematch, addMessage, leaveGame, updatePresence, departureNotice } from '../lib/game.js'
+import { blankBoard, findWinningCells, createGame, playMove, nextRound, rematch, addMessage, leaveGame, updatePresence, departureNotice, getTotalScore } from '../lib/game.js'
 for (const cells of [[0,1,2,3],[0,7,14,21],[0,8,16,24],[6,12,18,24],[45,46,47,48],[0,1,2,3,4]]) {
   test(`detect line ${cells}`,()=>{const board=blankBoard();cells.forEach(i=>board[i]='X');assert.deepEqual(findWinningCells(board,cells[2]),cells)})
 }
@@ -93,4 +93,25 @@ test('Connect 5 persists across rounds and rematches; old games default to Conne
 })
 test('Connect 5 can end in a draw on a full board',()=>{
  let g=createGame('A',1,'B',5);const b=Array.from({length:49},(_,i)=>(Math.floor(i/7)+Math.floor((i%7)/2))%2?'X':'O');b[48]=null;g={...g,board:b,turn:'X'};g=playMove(g,'X',48);assert.equal(g.winner,'draw');assert.equal(g.score.draws,1)
+})
+
+test('total round wins and losses accumulate across rematches without changing current scores',()=>{
+ let g=createGame('A',2,'B');assert.deepEqual(getTotalScore(g),{X:0,O:0,draws:0})
+ for(const [m,i] of [['X',0],['O',7],['X',1],['O',8],['X',2],['O',9],['X',3]])g=playMove(g,m,i)
+ assert.deepEqual(g.score,{X:1,O:0,draws:0});assert.deepEqual(getTotalScore(g),g.score)
+ g=nextRound(g);assert.equal(getTotalScore(g).X,1)
+ for(const [m,i] of [['O',0],['X',7],['O',1],['X',8],['O',2],['X',9],['O',3]])g=playMove(g,m,i)
+ assert.equal(g.winner,'draw');assert.deepEqual(getTotalScore(g),{X:1,O:1,draws:0})
+ const previous=g;g=rematch(g);assert.deepEqual(g.score,{X:0,O:0,draws:0});assert.deepEqual(g.history,[]);assert.deepEqual(getTotalScore(g),{X:1,O:1,draws:0})
+ for(const [m,i] of [['X',0],['O',7],['X',1],['O',8],['X',2],['O',9],['X',3]])g=playMove(g,m,i)
+ assert.deepEqual(g.score,{X:1,O:0,draws:0});assert.deepEqual(getTotalScore(g),{X:2,O:1,draws:0});assert.deepEqual(getTotalScore(previous),{X:1,O:1,draws:0})
+ assert.deepEqual(getTotalScore(JSON.parse(JSON.stringify(g))),getTotalScore(g));assert.deepEqual(getTotalScore(leaveGame(g,'O')),getTotalScore(g))
+})
+test('cumulative draws persist and legacy games retain their available current score',()=>{
+ let g=createGame('A',1,'B',5);delete g.totalScore
+ const board=Array.from({length:49},(_,i)=>(Math.floor(i/7)+Math.floor((i%7)/2))%2?'X':'O');board[48]=null
+ g=playMove({...g,board,turn:'X'},'X',48);assert.deepEqual(getTotalScore(g),{X:0,O:0,draws:1})
+ g=rematch(g);assert.deepEqual(getTotalScore(g),{X:0,O:0,draws:1});assert.deepEqual(g.score,{X:0,O:0,draws:0});assert.equal(g.connect,5)
+ const legacy={...createGame('A',1,'B'),phase:'finished',winner:'X',score:{X:1,O:0,draws:0}};delete legacy.totalScore
+ assert.deepEqual(getTotalScore(rematch(legacy)),{X:1,O:0,draws:0})
 })

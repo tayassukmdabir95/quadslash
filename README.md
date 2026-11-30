@@ -16,7 +16,7 @@ QuadClash is a modern, responsive 7×7 multiplayer tic-tac-toe game where player
 - **Online Multiplayer** — Create private rooms and challenge friends from different devices.
 - **Local Multiplayer** — Play with a friend on the same device.
 - **Customizable Rounds** — Choose between 1 and 20 rounds, with 10 rounds by default.
-- **Live Scoreboard** — Track wins, draws and match progress.
+- **Live Scoreboard** — Track current-match wins, draws and match progress, plus each player's cumulative round wins and losses across rematches in the same room or local session. Draws are tracked separately.
 - **Private Room Codes** — Easily invite friends.
 - **In-Game Chat** — Chat and exchange friendly trash talk.
 - **Persistent Game State** — Resume an available game after refreshing.
