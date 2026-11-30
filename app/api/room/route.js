@@ -1,7 +1,7 @@
 import { randomBytes, randomInt, createHash } from 'node:crypto'
 import { NextResponse } from 'next/server'
 import { roomsCollection } from '../../../lib/db.js'
-import { createGame, cleanName, playMove, nextRound, rematch, addMessage, leaveGame, gameError } from '../../../lib/game.js'
+import { createGame, cleanName, playMove, nextRound, rematch, addMessage, leaveGame, gameError, updatePresence } from '../../../lib/game.js'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -10,7 +10,7 @@ const hash = token => createHash('sha256').update(token).digest('hex')
 const expiry = () => new Date(Date.now() + 24 * 60 * 60 * 1000)
 const token = () => randomBytes(32).toString('hex')
 const response = (data, status = 200) => NextResponse.json(data, { status, headers: { 'Cache-Control': 'no-store' } })
-const publicRoom = room => ({ code: room._id, version: room.version, match: room.match || 0, game: room.game })
+const publicRoom = room => ({ code: room._id, version: room.version, match: room.match || 0, game: room.game, disconnect: room.disconnect || null, serverNow: Date.now() })
 function roomCode(value) {
   const code = typeof value === 'string' ? value.trim().toUpperCase() : ''
   if (!/^[A-HJ-NP-Z2-9]{6}$/.test(code)) throw gameError('Enter a valid six-character room code.')
@@ -36,9 +36,15 @@ export async function GET(request) {
   try {
     const code = roomCode(new URL(request.url).searchParams.get('code'))
     const rooms = await roomsCollection()
-    const room = await load(rooms, code)
-    const mark = identify(room, request.headers.get('x-room-token'))
-    return response({ ...publicRoom(room), mark })
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const room = await load(rooms, code)
+      const mark = identify(room, request.headers.get('x-room-token'))
+      if (room.game.phase === 'abandoned') return response({ ...publicRoom(room), mark })
+      const presence = updatePresence(room, mark)
+      const result = await rooms.updateOne({ _id: code, version: room.version, expiresAt: { $gt: new Date() } }, { $set: presence, $inc: { version: 1 } })
+      if (result.modifiedCount) return response({ ...publicRoom({ ...room, ...presence, version: room.version + 1 }), mark })
+    }
+    throw gameError('Room is busy. Try again.', 409)
   } catch (error) { return fail(error) }
 }
 export async function POST(request) {
@@ -52,7 +58,7 @@ export async function POST(request) {
       const secret = token()
       for (let attempt = 0; attempt < 8; attempt++) {
         const code = Array.from({ length: 6 }, () => alphabet[randomInt(alphabet.length)]).join('')
-        const room = { _id: code, game, tokens: { X: hash(secret), O: null }, version: 0, expiresAt: expiry() }
+        const room = { _id: code, game, tokens: { X: hash(secret), O: null }, version: 0, lastSeen: { X: Date.now(), O: null }, disconnect: null, expiresAt: expiry() }
         try {
           await rooms.insertOne(room)
           return response({ ...publicRoom(room), mark: 'X', token: secret }, 201)
@@ -67,9 +73,11 @@ export async function POST(request) {
       const room = await load(rooms, code)
       if (room.game.phase !== 'waiting') throw gameError('This room is already full.', 409)
       const game = { ...room.game, names: { ...room.game.names, O: name }, phase: 'playing' }
-      const result = await rooms.updateOne({ _id: code, version: room.version, expiresAt: { $gt: new Date() } }, { $set: { game, 'tokens.O': hash(secret), expiresAt: expiry() }, $inc: { version: 1 } })
+      const now = Date.now()
+      const presence = updatePresence({ ...room, game, lastSeen: { X: room.lastSeen?.X ?? now, O: now } }, 'O', now)
+      const result = await rooms.updateOne({ _id: code, version: room.version, expiresAt: { $gt: new Date() } }, { $set: { ...presence, 'tokens.O': hash(secret), expiresAt: expiry() }, $inc: { version: 1 } })
       if (!result.modifiedCount) throw gameError('Room changed. Try joining again.', 409)
-      return response({ code, version: room.version + 1, match: 0, game, mark: 'O', token: secret })
+      return response({ ...publicRoom({ ...room, ...presence, version: room.version + 1 }), mark: 'O', token: secret })
     }
     if (!['move', 'next', 'rematch', 'chat', 'leave'].includes(body.action)) throw gameError('Unknown action.')
     for (let attempt = 0; attempt < 6; attempt++) {
@@ -78,6 +86,13 @@ export async function POST(request) {
       if (room.game.phase === 'abandoned') {
         if (body.action === 'leave') return response({ ...publicRoom(room), mark })
         throw gameError('This room has ended because a player left.', 409)
+      }
+      const presence = updatePresence(room, mark)
+      if (presence.game.phase === 'abandoned' || (presence.disconnect && body.action !== 'leave' && body.action !== 'chat')) {
+        const result = await rooms.updateOne({ _id: code, version: room.version, expiresAt: { $gt: new Date() } }, { $set: presence, $inc: { version: 1 } })
+        if (!result.modifiedCount) continue
+        if (body.action === 'leave') return response({ ...publicRoom({ ...room, ...presence, version: room.version + 1 }), mark })
+        throw gameError(presence.game.phase === 'abandoned' ? 'This room has ended because a player disconnected.' : 'Opponent disconnected. Waiting for reconnection.', 409)
       }
       let game
       if (body.action === 'leave') {
@@ -93,8 +108,8 @@ export async function POST(request) {
         game = body.action === 'next' ? nextRound(room.game) : rematch(room.game)
       }
       const match = (room.match || 0) + (body.action === 'rematch' ? 1 : 0)
-      const result = await rooms.updateOne({ _id: code, version: room.version, expiresAt: { $gt: new Date() } }, { $set: { game, match, expiresAt: expiry() }, $inc: { version: 1 } })
-      if (result.modifiedCount) return response({ code, version: room.version + 1, game, mark, match })
+      const result = await rooms.updateOne({ _id: code, version: room.version, expiresAt: { $gt: new Date() } }, { $set: { ...presence, game, disconnect: game.phase === 'abandoned' ? null : presence.disconnect, match, expiresAt: expiry() }, $inc: { version: 1 } })
+      if (result.modifiedCount) return response({ ...publicRoom({ ...room, ...presence, game, disconnect: game.phase === 'abandoned' ? null : presence.disconnect, match, version: room.version + 1 }), mark })
     }
     throw gameError('Room is busy. Try again.', 409)
   } catch (error) { return fail(error) }

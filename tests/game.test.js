@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { blankBoard, findWinningCells, createGame, playMove, nextRound, rematch, addMessage, leaveGame } from '../lib/game.js'
+import { blankBoard, findWinningCells, createGame, playMove, nextRound, rematch, addMessage, leaveGame, updatePresence } from '../lib/game.js'
 for (const cells of [[0,1,2,3],[0,7,14,21],[0,8,16,24],[6,12,18,24],[45,46,47,48],[0,1,2,3,4]]) {
   test(`detect line ${cells}`,()=>{const board=blankBoard();cells.forEach(i=>board[i]='X');assert.deepEqual(findWinningCells(board,cells[2]),cells)})
 }
@@ -29,4 +29,20 @@ test('either player can end a room without changing scores or board',()=>{
   }
   assert.equal(leaveGame(createGame('A',10),'X').phase,'abandoned')
   assert.throws(()=>leaveGame(createGame('A',10),'O'))
+})
+
+test('presence detects disconnect, resumes, and expires after grace',()=>{
+ const room={game:createGame('A',10,'B'),lastSeen:{X:0,O:0}}
+ let state=updatePresence(room,'X',19999);assert.equal(state.disconnect,null)
+ state=updatePresence({...room,...state},'X',20000);assert.deepEqual(state.disconnect,{mark:'O',deadline:80000})
+ const resumed=updatePresence({...room,...state},'O',30000);assert.equal(resumed.disconnect,null);assert.deepEqual(resumed.game,room.game)
+ for(let now=22000;now<80000;now+=2000)state=updatePresence({...room,...state},'X',now)
+ const expired=updatePresence({...room,...state},'X',80000);assert.equal(expired.game.phase,'abandoned');assert.equal(expired.game.leftBy,'O');assert.equal(expired.game.leaveReason,'disconnect');assert.deepEqual(expired.game.score,room.game.score)
+ const late=updatePresence({...room,...state},'O',80000);assert.equal(late.game.phase,'abandoned')
+})
+test('presence grants fresh grace after both players were offline and ignores waiting rooms',()=>{
+ const game=createGame('A',10,'B');const room={game,lastSeen:{X:0,O:0},disconnect:{mark:'O',deadline:80000}}
+ const state=updatePresence(room,'X',90000);assert.deepEqual(state.disconnect,{mark:'O',deadline:150000});assert.equal(state.game.phase,'playing')
+ const waiting=updatePresence({game:createGame('A',10),lastSeen:{X:0,O:null}},'X',90000);assert.equal(waiting.disconnect,null)
+ const legacy=updatePresence({game},'X',90000);assert.equal(legacy.disconnect,null)
 })

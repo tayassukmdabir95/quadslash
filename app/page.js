@@ -39,6 +39,7 @@ export default function Home() {
   const [chat, setChat] = useState('')
   const [dismissed, setDismissed] = useState(null)
   const [confirmLeave, setConfirmLeave] = useState(false)
+  const [clock, setClock] = useState(0)
   const sessionRef = useRef(null)
   const busyRef = useRef(false)
   const chatScroll = useRef(null)
@@ -47,7 +48,7 @@ export default function Home() {
   function accept(data, expected) {
     const current = sessionRef.current
     if (!current || current.mode !== 'online' || current.token !== expected || data.code !== current.code) return
-    if (data.version >= (current.version ?? -1)) install({ ...current, ...data, token: expected, mode: 'online' })
+    if (data.version >= (current.version ?? -1)) install({ ...current, ...data, receivedAt: Date.now(), token: expected, mode: 'online' })
   }
   useEffect(() => {
     try {
@@ -82,6 +83,13 @@ export default function Home() {
     poll()
     return () => { active = false }
   }, [onlineCode, onlineToken])
+  const disconnectDeadline = session?.mode === 'online' ? session.disconnect?.deadline : null
+  useEffect(() => {
+    if (!disconnectDeadline) return
+    setClock(Date.now())
+    const timer = setInterval(() => setClock(Date.now()), 500)
+    return () => clearInterval(timer)
+  }, [disconnectDeadline])
   const lastMessageId = session?.game?.messages?.at(-1)?.id
   useEffect(() => { if (chatScroll.current) chatScroll.current.scrollTop = chatScroll.current.scrollHeight }, [lastMessageId])
   async function start(event) {
@@ -92,7 +100,7 @@ export default function Home() {
       if (form.mode === 'local') install({ mode: 'local', game: createGame(form.name, form.rounds, form.rival), match: 0 })
       else {
         const data = await api(form.form, { name: form.name, rounds: form.rounds, code: form.code })
-        install({ ...data, mode: 'online' }); setConnection('live')
+        install({ ...data, receivedAt: Date.now(), mode: 'online' }); setConnection('live')
       }
     } catch (err) { setError(err.message) }
     finally { busyRef.current = false; setBusy(false) }
@@ -139,8 +147,10 @@ export default function Home() {
   const mine = !online || game?.turn === session?.mark
   const isWinner = !online || game?.winner === session?.mark
   const resultKey = `${session?.code || 'local'}-${session?.match || 0}`
-  const showResult = game?.phase === 'finished' && dismissed !== resultKey
-  const disabled = busy || game?.phase !== 'playing' || !mine || (online && connection !== 'live')
+  const disconnected = online && !!session.disconnect && game?.phase !== 'abandoned'
+  const remaining = disconnected ? Math.max(0, Math.min(60, Math.ceil((session.disconnect.deadline - (clock + (session.serverNow - session.receivedAt)))/1000))) : 0
+  const showResult = game?.phase === 'finished' && dismissed !== resultKey && !disconnected
+  const disabled = busy || disconnected || game?.phase !== 'playing' || !mine || (online && connection !== 'live')
   return <main className="shell">
     <header className="topbar"><Logo/><div className="header-right"><span className="edition"><span className="dot"/> THE FOUR-IN-A-ROW CLUB</span>{session && <button className="ghost small" onClick={()=>setConfirmLeave(true)}><ArrowLeft size={16}/> Lobby</button>}<span className="version">V.01</span></div></header>
     {!ready ? <div className="loading"><Sparkles/> Loading the arena…</div> : !session ? <>
@@ -153,7 +163,7 @@ export default function Home() {
         {form.mode==='online' && form.form==='join' ? <label>Room code<input required minLength={6} maxLength={6} className="code-input" placeholder="ABC234" value={form.code} onChange={e=>updateForm('code',e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,''))}/></label> : <div className="range-field"><div className="range-head"><label htmlFor="rounds">Number of rounds</label><strong>{form.rounds}<small> RDS</small></strong></div><input id="rounds" type="range" min="1" max="20" value={form.rounds} style={{'--progress':`${(form.rounds-1)/19*100}%`}} onChange={e=>updateForm('rounds',Number(e.target.value))}/><div className="range-label"><span>01 · Quick duel</span><span>20 · Marathon</span></div><div className="presets">{[3,5,10,15,20].map(n=><button type="button" key={n} className={form.rounds===n?'chosen':''} onClick={()=>updateForm('rounds',n)}>{n}</button>)}</div></div>}
         {error && <div role="alert" className="error">{error}</div>}<button className="primary" disabled={busy} type="submit">{busy?'Entering…':form.mode==='local'?'Start local match':form.form==='create'?'Create my room':'Join the battle'}<ArrowRight size={20}/></button></form><div className="setup-note"><span className="dot"/>{form.mode==='online'?'Private room · Two players · No account needed':'Two rivals · One screen · No database needed'}</div></div>
       </section><footer className="lobby-footer"><span>DESIGNED FOR FRIENDLY RIVALRY.</span><span><Sparkles size={14}/> MAY THE BEST GRID WIN.</span></footer>
-    </> : game?.phase === 'abandoned' ? <div className="modal-backdrop"><section className="panel leave-modal" role="dialog" aria-modal="true" aria-label="Room ended"><div className="waiting-icon"><Users size={29}/></div><h2>{game.leftBy===session.mark?'You left the room.':'Opponent left.'}</h2><p>{game.leftBy===session.mark?'This room has ended.':(game.names[game.leftBy] || 'Your opponent')+' has left the room. This match has ended.'}</p><button className="primary" disabled={busy} onClick={leave}><ArrowLeft size={18}/> Back to lobby</button></section></div> : game ? <>
+    </> : game?.phase === 'abandoned' ? <div className="modal-backdrop"><section className="panel leave-modal" role="dialog" aria-modal="true" aria-label="Room ended"><div className="waiting-icon"><Users size={29}/></div><h2>{game.leftBy===session.mark?(game.leaveReason==='disconnect'?'Reconnection window expired.':'You left the room.'):'Opponent left.'}</h2><p>{game.leftBy===session.mark?'This room has ended.':(game.names[game.leftBy] || 'Your opponent')+(game.leaveReason==='disconnect'?' did not reconnect in time.':' has left the room.')+' This match has ended.'}</p><button className="primary" disabled={busy} onClick={leave}><ArrowLeft size={18}/> Back to lobby</button></section></div> : game ? <>
       <div className="match-top"><div><div className="eyebrow"><span className="tag">{online?'ONLINE DUEL':'LOCAL DUEL'}</span>{online && <span className={`connection ${connection}`}><span className="dot"/>{connection==='live'?'SYNCED':connection==='connecting'?'CONNECTING':'RECONNECTING'}</span>}</div><h1>Battle <span className="accent">arena.</span></h1></div>{online && <div className="room-badge"><div><span>PRIVATE ROOM</span><strong>{session.code}</strong></div><button className="icon-button" aria-label="Copy room code" title="Copy room code" onClick={()=>copy(session.code)}>{copied?<Check size={19}/>:<Copy size={19}/>}</button></div>}</div>
       {error && <div role="alert" className="error match-error">{error}<button className="icon-button" aria-label="Dismiss error" onClick={()=>setError('')}><X size={16}/></button></div>}
       <div className="arena-layout"><aside className="score-panel panel"><div className="panel-title"><Trophy size={19}/><h2>Scoreboard</h2><span className="micro">LIVE</span></div>{['X','O'].map(mark=><div className={`player-card ${mark} ${game.turn===mark && game.phase==='playing'?'current':''}`} key={mark}><div className="player-top"><span className="player-mark"><Mark mark={mark}/></span><div className="player-info"><strong>{game.names[mark] || 'Waiting…'}</strong><span>{online && session.mark===mark?'YOU · ':''}{mark==='X'?'PLAYER 01':'PLAYER 02'}</span></div>{game.score[mark] > game.score[mark==='X'?'O':'X'] && <Crown size={18} className="crown"/>}</div><div className="player-bottom"><strong>{String(game.score[mark]).padStart(2,'0')}</strong><span>ROUND WINS</span></div></div>)}<div className="draws"><span>Drawn rounds</span><strong>{game.score.draws}</strong></div><div className="progress-title"><span>Match progress</span><strong>{game.history.length}/{game.totalRounds}</strong></div><div className="match-progress">{Array.from({length:game.totalRounds},(_,i)=><span key={i} title={`Round ${i+1}: ${game.history[i] || 'pending'}`} className={game.history[i]||''}/>)}</div><div className="rule-note"><Zap size={17}/><span>Connect 4 or more in a straight line. No gravity, no tricks.</span></div></aside>
@@ -166,6 +176,7 @@ export default function Home() {
       <footer className="lobby-footer"><span>QUADCLASH / THE FRIENDLY RIVALRY CLUB</span><span>PLAY SMART. WIN LOUD.</span></footer>
       {showResult && <div className="modal-backdrop"><section className={`result-modal panel ${game.winner==='draw'?'tie':isWinner?'victory':'defeat'}`} role="dialog" aria-modal="true" aria-label="Match result"><button className="close-modal icon-button" aria-label="Close result" onClick={()=>setDismissed(resultKey)}><X size={22}/></button>{game.winner!=='draw'&&isWinner&&<div className="confetti" aria-hidden="true">{Array.from({length:30},(_,i)=><i key={i} style={{'--i':i,'--left':`${(i*37)%100}%`,'--delay':`${(i%9)*.12}s`,'--color':['#a9f36b','#b6a0ff','#f6c96e','#fff'][i%4]}}/>)}</div>}<div className="mascot" aria-hidden="true">{game.winner==='draw'?'🤝':isWinner?'🏆':'🥲'}<span>✦</span><span>✧</span></div><span className="micro">MATCH COMPLETE / {game.totalRounds} ROUNDS</span><h2>{game.winner==='draw'?'Perfectly matched.':isWinner?'Crown secured!':'Defeated. GG!'}</h2><p className="champion-name">{game.winner==='draw'?'It’s a draw!':`${game.names[game.winner]} wins!`}</p><p>{game.winner==='draw'?'Neither rival takes the crown. Time for a rematch.':online&&isWinner?'The arena is yours. Enjoy the crown, champion!':taunts[game.taunt].replaceAll('{winner}',game.names[game.winner])}</p><div className="final-score"><div className="X"><Mark mark="X"/><strong>{game.score.X}</strong><span>{game.names.X}</span></div><span>VS</span><div className="O"><Mark mark="O"/><strong>{game.score.O}</strong><span>{game.names.O}</span></div></div>{leader?<button className="primary" disabled={busy} onClick={()=>action('rematch')}>Run it back <ArrowRight size={20}/></button>:<div className="setup-note">Waiting for the room leader to start a rematch.</div>}<button className="ghost" onClick={()=>setDismissed(resultKey)}>Back to scoreboard</button>{error&&<div className="error" role="alert">{error}</div>}</section></div>}
     </> : <div className="loading">Restoring your room…</div>}
+    {disconnected && !confirmLeave && <div className="modal-backdrop"><section className="panel leave-modal" role="dialog" aria-modal="true" aria-label="Opponent disconnected"><div className="waiting-icon"><Users size={29}/></div><h2>{session.disconnect.mark===session.mark?'Reconnecting…':'Opponent disconnected.'}</h2><p>{session.disconnect.mark===session.mark?'Restoring your connection.':(game.names[session.disconnect.mark] || 'Your opponent')+' lost connection. The match is paused while we wait.'}</p><strong className="big-code" aria-live="off">{remaining}s</strong><p>{remaining>0?'The match resumes automatically if they reconnect.':'Checking connection…'}</p><div className="waiting-status"><span className="dot"/> Waiting for reconnection</div>{error && <div className="error" role="alert">{error}</div>}<button className="ghost" disabled={busy} onClick={()=>setConfirmLeave(true)}>Leave and return to lobby</button></section></div>}
     {confirmLeave && game?.phase !== 'abandoned' && <div className="modal-backdrop"><section className="panel leave-modal" role="dialog" aria-modal="true" aria-label="Leave match"><h2>Leave this match?</h2><p>Your saved seat will be cleared on this device. {online?'Your opponent will be notified and this room will end.':'Your local match will be lost.'}</p>{error && <div className="error" role="alert">{error}</div>}<button className="primary" disabled={busy} onClick={()=>setConfirmLeave(false)}>Keep playing</button><button className="ghost" disabled={busy} onClick={leave}>{busy?'Leaving…':'Leave and return to lobby'}</button></section></div>}
   </main>
 }
