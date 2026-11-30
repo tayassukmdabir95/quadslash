@@ -54,7 +54,7 @@ export async function POST(request) {
     if (!body || typeof body !== 'object') throw gameError('Invalid request.')
     const rooms = await roomsCollection()
     if (body.action === 'create') {
-      const game = createGame(body.name, body.rounds)
+      const game = createGame(body.name, body.rounds, null, body.connect)
       const secret = token()
       for (let attempt = 0; attempt < 8; attempt++) {
         const code = Array.from({ length: 6 }, () => alphabet[randomInt(alphabet.length)]).join('')

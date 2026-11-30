@@ -63,3 +63,34 @@ test('guest receives host-left notice while waiting for the next round or rematc
     assert.equal(departureNotice(leaveGame(game,'O'),'X').title,'Opponent left.')
   }
 })
+
+test('Connect 5 requires five consecutive marks in every direction',()=>{
+ for(const cells of [[0,1,2,3,4],[0,7,14,21,28],[0,8,16,24,32],[6,12,18,24,30]]){
+  for(const mark of ['X','O']){
+   const board=blankBoard();cells.slice(0,4).forEach(i=>board[i]=mark)
+   assert.deepEqual(findWinningCells(board,cells[2],5),[])
+   assert.deepEqual(findWinningCells(board,cells[2],4),cells.slice(0,4))
+   board[cells[4]]=mark;assert.deepEqual(findWinningCells(board,cells[2],5),cells)
+  }
+ }
+ const board=blankBoard();[0,1,2,3,4,5].forEach(i=>board[i]='X');assert.deepEqual(findWinningCells(board,3,5),[0,1,2,3,4,5])
+ const gap=blankBoard();[0,1,2,4,5].forEach(i=>gap[i]='O');assert.deepEqual(findWinningCells(gap,2,5),[])
+})
+test('Connect 5 persists across rounds and rematches; old games default to Connect 4',()=>{
+ let g=createGame('A',2,'B',5)
+ assert.equal(g.connect,5)
+ for(const [m,i] of [['X',0],['O',7],['X',1],['O',8],['X',2],['O',9],['X',3]])g=playMove(g,m,i)
+ assert.equal(g.phase,'playing');assert.equal(g.score.X,0)
+ g=playMove(g,'O',10);g=playMove(g,'X',4)
+ assert.equal(g.phase,'roundOver');assert.equal(g.score.X,1)
+ g=nextRound(g);assert.equal(g.connect,5)
+ for(const [m,i] of [['O',0],['X',7],['O',1],['X',8],['O',2],['X',9],['O',3],['X',10],['O',4]])g=playMove(g,m,i)
+ assert.equal(g.phase,'finished');assert.equal(g.winner,'draw');assert.equal(rematch(g).connect,5)
+ const old=createGame('A',1,'B');delete old.connect;let legacy=old
+ for(const [m,i] of [['X',0],['O',7],['X',1],['O',8],['X',2],['O',9],['X',3]])legacy=playMove(legacy,m,i)
+ assert.equal(legacy.winner,'X');assert.equal(rematch(legacy).connect,4)
+ for(const invalid of [3,6,'5',null])assert.throws(()=>createGame('A',1,'B',invalid))
+})
+test('Connect 5 can end in a draw on a full board',()=>{
+ let g=createGame('A',1,'B',5);const b=Array.from({length:49},(_,i)=>(Math.floor(i/7)+Math.floor((i%7)/2))%2?'X':'O');b[48]=null;g={...g,board:b,turn:'X'};g=playMove(g,'X',48);assert.equal(g.winner,'draw');assert.equal(g.score.draws,1)
+})

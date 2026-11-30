@@ -12,7 +12,7 @@ QuadClash is a modern, responsive 7×7 multiplayer tic-tac-toe game where player
 
 ##  Features
 
-- **7×7 Game Board** — Connect four consecutive symbols to win.
+- **7×7 Game Board** — Choose Connect 4 or Connect 5 before starting the match. Connect the selected number of consecutive symbols to win.
 - **Online Multiplayer** — Create private rooms and challenge friends from different devices.
 - **Local Multiplayer** — Play with a friend on the same device.
 - **Customizable Rounds** — Choose between 1 and 20 rounds, with 10 rounds by default.
@@ -39,9 +39,9 @@ QuadClash is a modern, responsive 7×7 multiplayer tic-tac-toe game where player
 1. Visit the live game.
 2. Select Online Room or Same Device.
 3. Enter your nickname.
-4. Create a room or join using a room code.
+4. Create a room or join using a room code. The host selects Connect 4 or Connect 5 (default: 4); the rule stays the same for all rounds and rematches.
 5. Place X or O on an empty square.
-6. Connect four or more consecutive symbols horizontally, vertically or diagonally.
+6. Connect at least the selected number of consecutive symbols horizontally, vertically or diagonally.
 7. Complete all selected rounds to determine the champion.
 
 The player with the most round victories wins the match. Equal scores result in a draw.
