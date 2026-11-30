@@ -1,73 +1,133 @@
-# QuadClash
+#  QuadClash — Four in a Row
 
-A responsive 7×7 tic-tac-toe arena for two players. Built with Next.js App Router, React, JavaScript, CSS, Lucide icons and MongoDB Atlas. No TypeScript, authentication provider or separate backend server required.
+**Four in a row. One champion. Endless rivalries.**
 
-## 1. Run on your computer
+QuadClash is a modern, responsive 7×7 multiplayer tic-tac-toe game where players compete across multiple rounds, challenge friends from different devices, exchange messages, and battle for the championship.
 
-Install Node.js 20.9 or newer (a supported LTS version such as Node 22 is recommended). Extract the ZIP, open the `quadclash` folder in VS Code, and open its terminal.
+##  Live Demo
+
+**[Play QuadClash Now](https://quadslash.vercel.app/)**
+
+[![Live Demo](https://img.shields.io/badge/PLAY-QUADCLASH-89E051?style=for-the-badge)](https://quadslash.vercel.app/)
+
+##  Features
+
+- **7×7 Game Board** — Connect four consecutive symbols to win.
+- **Online Multiplayer** — Create private rooms and challenge friends from different devices.
+- **Local Multiplayer** — Play with a friend on the same device.
+- **Customizable Rounds** — Choose between 1 and 20 rounds, with 10 rounds by default.
+- **Live Scoreboard** — Track wins, draws and match progress.
+- **Private Room Codes** — Easily invite friends.
+- **In-Game Chat** — Chat and exchange friendly trash talk.
+- **Persistent Game State** — Resume an available game after refreshing.
+- **Victory Celebrations** — Animated winner announcements and confetti.
+- **Funny Defeat Messages** — Randomized messages for the losing player.
+- **Rematch System** — Challenge your opponent again.
+- **Responsive Design** — Supports desktop, tablet and mobile devices.
+
+##  Technologies Used
+
+![Next.js](https://img.shields.io/badge/Next.js-000000?style=for-the-badge&logo=nextdotjs&logoColor=white)
+![React](https://img.shields.io/badge/React-20232A?style=for-the-badge&logo=react&logoColor=61DAFB)
+![JavaScript](https://img.shields.io/badge/JavaScript-F7DF1E?style=for-the-badge&logo=javascript&logoColor=black)
+![MongoDB](https://img.shields.io/badge/MongoDB-47A248?style=for-the-badge&logo=mongodb&logoColor=white)
+![CSS](https://img.shields.io/badge/CSS-1572B6?style=for-the-badge&logo=css3&logoColor=white)
+![Vercel](https://img.shields.io/badge/Vercel-000000?style=for-the-badge&logo=vercel&logoColor=white)
+
+##  How to Play
+
+1. Visit the live game.
+2. Select Online Room or Same Device.
+3. Enter your nickname.
+4. Create a room or join using a room code.
+5. Place X or O on an empty square.
+6. Connect four or more consecutive symbols horizontally, vertically or diagonally.
+7. Complete all selected rounds to determine the champion.
+
+The player with the most round victories wins the match. Equal scores result in a draw.
+
+##  Installation and Setup
+
+Clone the repository:
+
+```bash
+git clone https://github.com/tayassukmdabir95/quadslash.git
+cd quadslash
+```
+
+Install dependencies:
 
 ```bash
 npm install
-npm run dev
 ```
 
-Visit http://localhost:3000. Choose **Same device**, enter both nicknames, select rounds, and start playing. This mode requires no MongoDB configuration. To check game rules with Node's built-in test runner: `npm test`.
-
-## 2. Enable online rooms
-
-1. Create or use a MongoDB Atlas cluster. Create a database user with `readWrite` permissions on the `quadclash` database. Use a strong password.
-2. Under Network Access, allow your current IP address for local development.
-3. In Atlas, select Connect → Drivers → Node.js. Copy the connection string and replace the password placeholder with the real database user's password (URL-encode special characters).
-4. Create `.env.local` in the project root (next to `package.json`). You can copy `.env.example` and rename it.
+Create a `.env.local` file in the root directory for online multiplayer:
 
 ```env
-MONGODB_URI=mongodb+srv://YOUR_USER:YOUR_PASSWORD@YOUR_CLUSTER.mongodb.net/?retryWrites=true&w=majority
+MONGODB_URI=your_mongodb_connection_string
 MONGODB_DB=quadclash
 ```
 
-5. Stop and restart the Next.js server (`Ctrl+C`, then `npm run dev`). The `rooms` collection and expiry index are created automatically when you use online mode.
-6. Open the site in one browser, select Online room → Create room and enter a nickname. Open the site in an incognito window or a second browser and select Join room with the six-character code. Do not use two ordinary tabs in the same browser profile: they share a stored seat.
-
-For phone testing before deployment, run `npm run dev -- --hostname 0.0.0.0`, then use your PC's LAN IPv4 address with port 3000 from a phone on the same Wi-Fi (allow the development server through the firewall on your private network if necessary). Do not expose the development server publicly. Clipboard copying may require HTTPS; you can type the room code manually. After Vercel deployment, both phones/computers can use the public HTTPS link, including on separate networks.
-
-## 3. GitHub and Vercel
-
-Create an empty GitHub repository (without a README or initial commit), then run the following from the project folder:
+Start the development server:
 
 ```bash
-git init
-git add .
-git commit -m "Initial QuadClash game"
-git branch -M main
-git remote add origin https://github.com/YOUR_USERNAME/quadclash.git
-git push -u origin main
+npm run dev
 ```
 
-Never commit `.env.local`. The `.gitignore` excludes it.
+Open http://localhost:3000 in your browser.
 
-In Vercel, choose Add New → Project, import your GitHub repository, and keep the Next.js framework preset. Under Environment Variables, add `MONGODB_URI` and `MONGODB_DB` for the environments you want to use. Set a supported Node.js version in project settings, then deploy. If you add environment variables after deployment, redeploy.
+Local multiplayer does not require MongoDB configuration.
 
-MongoDB Atlas must allow connections from Vercel's outgoing IP addresses. Vercel deployments without fixed egress IPs may require Atlas's `0.0.0.0/0` network rule; this permits connection attempts from anywhere, so use a strong, unique, least-privilege database credential and restrict access if fixed IPs/private networking are available. Never expose the MongoDB URI in a `NEXT_PUBLIC_` variable. The official Atlas integration is another option: https://www.mongodb.com/docs/atlas/reference/partner-integrations/vercel/.
+##  Project Structure
 
-## Rules and design choices
+```text
+quadslash/
+├── app/
+│   ├── api/
+│   │   └── room/
+│   │       └── route.js
+│   ├── page.js
+│   ├── layout.js
+│   └── globals.css
+├── lib/
+│   ├── game.js
+│   └── db.js
+├── tests/
+│   └── game.test.js
+├── .env.example
+├── .gitignore
+├── package.json
+└── README.md
+```
 
-- 49 squares, place X or O anywhere empty. Four or more consecutive marks horizontally, vertically or on either diagonal wins the round.
-- A full board without a winning line is a draw. Play all selected rounds (1–20, default 10); most round wins takes the match. Equal wins means a tied match.
-- X starts odd rounds and O starts even rounds. The room creator is X and controls round count, next round and rematch.
-- Online clients fetch authoritative state approximately every 2 seconds while visible and every 8 seconds in a background tab (browser throttling and network latency may make it slower). Moves, scores, chat and turn rules are validated on the server. Version checks protect against concurrent updates and stale moves. This is polling, not WebSockets.
-- Your room code and randomly generated seat token are stored in the browser. Refreshing or closing and reopening the same browser restores your seat while the room is available. Clearing browser storage, intentionally leaving the lobby, or using a different device loses that seat; there is no account recovery. One room per browser profile.
-- Online rooms expire 24 hours after their last successful write (creation, join, move, chat or round action). Reading or refreshing does not extend expiry. MongoDB's TTL cleanup may happen slightly later. The app refuses access to expired rooms. Chat is limited to 60 recent messages and is deleted from the database with the room. Local mode saves its state and chat in the browser until you leave it or clear storage. Chat is not end-to-end encrypted; do not share sensitive information.
-- This is a small private-room game, not a hardened public matchmaking service. It has no accounts, moderation or general API rate limiting; chat has a per-player cooldown. Add request rate limits and monitoring before advertising it to a large public audience. Polling can consume Vercel usage quota.
+##  Multiplayer Architecture
 
-## Source files
+QuadClash uses Next.js API routes and MongoDB Atlas to manage multiplayer sessions, validate moves, store scores and synchronize game states between devices through periodic polling.
 
-- `app/page.js`: lobby, game board, scoreboard, chat, results, browser persistence.
-- `app/globals.css`: responsive styles and animations.
-- `app/api/room/route.js`: create/join room, read state, submit moves, chat and manage rounds.
-- `lib/game.js`: pure game rules and validation shared by both modes.
-- `lib/db.js`: cached MongoDB connection and TTL index.
-- `tests/game.test.js`: game engine tests.
+Browser local storage preserves player sessions. Online rooms expire after 24 hours without a successful update, and temporary chat messages expire with their rooms.
 
-## Verification
+##  Testing
 
-The 11 game-logic tests passed during preparation. Dependency installation was blocked by the preparation environment's npm registry DNS failure, so the actual Next.js build, browser rendering, and two-device MongoDB integration could not be verified there. Run `npm install`, `npm test`, `npm run build` and the two-browser room test locally before deploying.
+```bash
+npm test
+npm run build
+```
+
+## Deployment
+
+The application is deployed on Vercel, with MongoDB Atlas providing persistent multiplayer storage.
+
+**Live URL:** https://quadslash.vercel.app/
+
+##  Developer
+
+**Tayassuk Md Abir**
+
+Computer Science Student | Full-Stack Developer
+
+- [GitHub Profile](https://github.com/tayassukmdabir95)
+
+---
+
+**Think strategically. Play competitively. Win proudly.**
+
