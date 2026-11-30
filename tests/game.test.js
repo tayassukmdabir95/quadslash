@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { blankBoard, findWinningCells, createGame, playMove, nextRound, rematch, addMessage, leaveGame, updatePresence, departureNotice, getTotalScore, roomExpiry, presenceExpiry, ROOM_TTL_MS, ABANDONED_TTL_MS } from '../lib/game.js'
+import { blankBoard, findWinningCells, createGame, playMove, nextRound, rematch, addMessage, leaveGame, updatePresence, departureNotice, getTotalScore, roomExpiry, presenceExpiry, ROOM_TTL_MS, ABANDONED_TTL_MS, RECONNECT_MS } from '../lib/game.js'
 for (const cells of [[0,1,2,3],[0,7,14,21],[0,8,16,24],[6,12,18,24],[45,46,47,48],[0,1,2,3,4]]) {
   test(`detect line ${cells}`,()=>{const board=blankBoard();cells.forEach(i=>board[i]='X');assert.deepEqual(findWinningCells(board,cells[2]),cells)})
 }
@@ -34,15 +34,15 @@ test('either player can end a room without changing scores or board',()=>{
 test('presence detects disconnect, resumes, and expires after grace',()=>{
  const room={game:createGame('A',10,'B'),lastSeen:{X:0,O:0}}
  let state=updatePresence(room,'X',19999);assert.equal(state.disconnect,null)
- state=updatePresence({...room,...state},'X',20000);assert.deepEqual(state.disconnect,{mark:'O',deadline:80000})
+ state=updatePresence({...room,...state},'X',20000);assert.deepEqual(state.disconnect,{mark:'O',deadline:320000})
  const resumed=updatePresence({...room,...state},'O',30000);assert.equal(resumed.disconnect,null);assert.deepEqual(resumed.game,room.game)
- for(let now=22000;now<80000;now+=2000)state=updatePresence({...room,...state},'X',now)
- const expired=updatePresence({...room,...state},'X',80000);assert.equal(expired.game.phase,'abandoned');assert.equal(expired.game.leftBy,'O');assert.equal(expired.game.leaveReason,'disconnect');assert.deepEqual(expired.game.score,room.game.score)
- const late=updatePresence({...room,...state},'O',80000);assert.equal(late.game.phase,'abandoned')
+ for(let now=22000;now<320000;now+=2000)state=updatePresence({...room,...state},'X',now)
+ const expired=updatePresence({...room,...state},'X',320000);assert.equal(expired.game.phase,'abandoned');assert.equal(expired.game.leftBy,'O');assert.equal(expired.game.leaveReason,'disconnect');assert.deepEqual(expired.game.score,room.game.score)
+ const late=updatePresence({...room,...state},'O',320000);assert.equal(late.game.phase,'abandoned')
 })
 test('presence grants fresh grace after both players were offline and ignores waiting rooms',()=>{
- const game=createGame('A',10,'B');const room={game,lastSeen:{X:0,O:0},disconnect:{mark:'O',deadline:80000}}
- const state=updatePresence(room,'X',90000);assert.deepEqual(state.disconnect,{mark:'O',deadline:150000});assert.equal(state.game.phase,'playing')
+ const game=createGame('A',10,'B');const room={game,lastSeen:{X:0,O:0},disconnect:{mark:'O',deadline:320000}}
+ const state=updatePresence(room,'X',90000);assert.deepEqual(state.disconnect,{mark:'O',deadline:390000});assert.equal(state.game.phase,'playing')
  const waiting=updatePresence({game:createGame('A',10),lastSeen:{X:0,O:null}},'X',90000);assert.equal(waiting.disconnect,null)
  const legacy=updatePresence({game},'X',90000);assert.equal(legacy.disconnect,null)
 })
@@ -55,7 +55,7 @@ test('guest receives host-left notice while waiting for the next round or rematc
     assert.equal(departureNotice(left,'O').title,'Host left.')
     assert.match(departureNotice(left,'O').message,phase==='roundOver'?/next round/:/rematch/)
     let state={game,lastSeen:{X:0,O:0}}
-    for(let now=20000;now<=80000;now+=2000)state=updatePresence(state,'O',now)
+    for(let now=20000;now<=320000;now+=2000)state=updatePresence(state,'O',now)
     assert.equal(state.game.phase,'abandoned')
     assert.equal(state.game.leftFrom,phase)
     assert.equal(departureNotice(state.game,'O').title,'Host left.')
@@ -133,9 +133,19 @@ test('presence expiration shortens abandoned rooms and never renews them',()=>{
 })
 test('disconnect grace is not cut short by expiration and timeout switches to abandoned TTL',()=>{
  const now=100000;const game=createGame('A',10,'B');const room={game,expiresAt:new Date(now+5000),lastSeen:{X:now,O:now-20000}}
- const presence=updatePresence(room,'X',now);assert.equal(presence.disconnect.deadline,now+60000)
- const expiresAt=presenceExpiry(room,presence,now);assert.equal(expiresAt.getTime(),now+80000)
+ const presence=updatePresence(room,'X',now);assert.equal(presence.disconnect.deadline,now+RECONNECT_MS)
+ const expiresAt=presenceExpiry(room,presence,now);assert.equal(expiresAt.getTime(),now+RECONNECT_MS+20000)
  let state={...room,...presence,expiresAt}
- for(let t=now+2000;t<=now+60000;t+=2000){const next=updatePresence(state,'X',t);state={...state,...next,expiresAt:presenceExpiry(state,next,t)}}
- assert.equal(state.game.phase,'abandoned');assert.equal(state.game.leftBy,'O');assert.equal(state.expiresAt.getTime(),now+60000+ABANDONED_TTL_MS)
+ for(let t=now+2000;t<=now+RECONNECT_MS;t+=2000){const next=updatePresence(state,'X',t);state={...state,...next,expiresAt:presenceExpiry(state,next,t)}}
+ assert.equal(state.game.phase,'abandoned');assert.equal(state.game.leftBy,'O');assert.equal(state.expiresAt.getTime(),now+RECONNECT_MS+ABANDONED_TTL_MS)
+})
+
+test('five-minute reconnection allows a late return or voluntary departure',()=>{
+ assert.equal(RECONNECT_MS,300000)
+ const game=createGame('A',10,'B');let room={game,lastSeen:{X:0,O:0}}
+ for(let now=20000;now<320000;now+=2000)room={...room,...updatePresence(room,'X',now)}
+ assert.equal(room.disconnect.deadline,320000)
+ const restored=updatePresence(room,'O',319999);assert.equal(restored.disconnect,null);assert.deepEqual(restored.game,game)
+ const left=leaveGame(room.game,'X');assert.equal(left.phase,'abandoned')
+ assert.equal(updatePresence(room,'O',320000).game.phase,'abandoned')
 })
