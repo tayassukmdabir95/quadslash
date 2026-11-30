@@ -104,7 +104,7 @@ quadslash/
 
 QuadClash uses Next.js API routes and MongoDB Atlas to manage multiplayer sessions, validate moves, store scores and synchronize game states between devices through periodic polling.
 
-Browser local storage preserves player sessions. Online rooms expire after 24 hours without a successful update, and temporary chat messages expire with their rooms.
+Browser local storage preserves player sessions. Online rooms, including completed matches awaiting a rematch, expire after two hours without a successful gameplay or chat update (room creation, joining and rematches also renew expiration). Heartbeat polling does not normally renew expiration; an observed reconnection window is protected until it can be resolved. Rooms marked abandoned by an explicit departure or disconnection timeout expire after two minutes, and temporary chat and scores expire with their rooms. MongoDB TTL cleanup runs asynchronously, so physical deletion may occur shortly after expiration.
 
 ##  Testing
 

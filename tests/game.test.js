@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { blankBoard, findWinningCells, createGame, playMove, nextRound, rematch, addMessage, leaveGame, updatePresence, departureNotice, getTotalScore } from '../lib/game.js'
+import { blankBoard, findWinningCells, createGame, playMove, nextRound, rematch, addMessage, leaveGame, updatePresence, departureNotice, getTotalScore, roomExpiry, presenceExpiry, ROOM_TTL_MS, ABANDONED_TTL_MS } from '../lib/game.js'
 for (const cells of [[0,1,2,3],[0,7,14,21],[0,8,16,24],[6,12,18,24],[45,46,47,48],[0,1,2,3,4]]) {
   test(`detect line ${cells}`,()=>{const board=blankBoard();cells.forEach(i=>board[i]='X');assert.deepEqual(findWinningCells(board,cells[2]),cells)})
 }
@@ -114,4 +114,28 @@ test('cumulative draws persist and legacy games retain their available current s
  g=rematch(g);assert.deepEqual(getTotalScore(g),{X:0,O:0,draws:1});assert.deepEqual(g.score,{X:0,O:0,draws:0});assert.equal(g.connect,5)
  const legacy={...createGame('A',1,'B'),phase:'finished',winner:'X',score:{X:1,O:0,draws:0}};delete legacy.totalScore
  assert.deepEqual(getTotalScore(rematch(legacy)),{X:1,O:0,draws:0})
+})
+
+test('room expiration is two hours for waiting, playing, round-over and finished rooms',()=>{
+ const now=100000
+ for(const phase of ['waiting','playing','roundOver','finished'])assert.equal(roomExpiry({phase},now).getTime(),now+2*60*60*1000)
+ assert.equal(ROOM_TTL_MS,7200000);assert.equal(ABANDONED_TTL_MS,120000)
+ assert.equal(roomExpiry({phase:'abandoned'},now).getTime(),now+120000)
+})
+test('presence expiration shortens abandoned rooms and never renews them',()=>{
+ const now=100000;const game=createGame('A',10,'B');const room={game,expiresAt:new Date(now+ROOM_TTL_MS)}
+ const abandoned=leaveGame(game,'X');const expiry=presenceExpiry(room,{game:abandoned,disconnect:null},now)
+ assert.equal(expiry.getTime(),now+ABANDONED_TTL_MS)
+ assert.equal(presenceExpiry({...room,game:abandoned,expiresAt:expiry},{game:abandoned},now+60000).getTime(),expiry.getTime())
+ assert.equal(presenceExpiry(room,{game,disconnect:null},now+2000).getTime(),room.expiresAt.getTime())
+ const legacy={...room,expiresAt:new Date(now+24*60*60*1000)}
+ assert.equal(presenceExpiry(legacy,{game,disconnect:null},now).getTime(),now+ROOM_TTL_MS)
+})
+test('disconnect grace is not cut short by expiration and timeout switches to abandoned TTL',()=>{
+ const now=100000;const game=createGame('A',10,'B');const room={game,expiresAt:new Date(now+5000),lastSeen:{X:now,O:now-20000}}
+ const presence=updatePresence(room,'X',now);assert.equal(presence.disconnect.deadline,now+60000)
+ const expiresAt=presenceExpiry(room,presence,now);assert.equal(expiresAt.getTime(),now+80000)
+ let state={...room,...presence,expiresAt}
+ for(let t=now+2000;t<=now+60000;t+=2000){const next=updatePresence(state,'X',t);state={...state,...next,expiresAt:presenceExpiry(state,next,t)}}
+ assert.equal(state.game.phase,'abandoned');assert.equal(state.game.leftBy,'O');assert.equal(state.expiresAt.getTime(),now+60000+ABANDONED_TTL_MS)
 })
