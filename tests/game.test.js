@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { blankBoard, findWinningCells, createGame, playMove, nextRound, rematch, addMessage } from '../lib/game.js'
+import { blankBoard, findWinningCells, createGame, playMove, nextRound, rematch, addMessage, leaveGame } from '../lib/game.js'
 for (const cells of [[0,1,2,3],[0,7,14,21],[0,8,16,24],[6,12,18,24],[45,46,47,48],[0,1,2,3,4]]) {
   test(`detect line ${cells}`,()=>{const board=blankBoard();cells.forEach(i=>board[i]='X');assert.deepEqual(findWinningCells(board,cells[2]),cells)})
 }
@@ -17,3 +17,16 @@ test('draw on full board without a line',()=>{
 })
 test('round validation and chat limits',()=>{assert.throws(()=>createGame('A',21,'B'));assert.throws(()=>createGame(' ',10,'B'));let g=createGame('A',1,'B');g=addMessage(g,'X','hi','1',1000);assert.throws(()=>addMessage(g,'X','spam','2',1100));assert.throws(()=>addMessage(g,'O','a'.repeat(241),'3',2000));for(let i=0;i<70;i++)g=addMessage(g,'O','hi',String(i),3000+i*1000);assert.equal(g.messages.length,60)})
 test('one-round match selects winner',()=>{let g=createGame('A',1,'B');for(const [m,i] of [['X',0],['O',7],['X',1],['O',8],['X',2],['O',9],['X',3]])g=playMove(g,m,i);assert.equal(g.winner,'X');assert.equal(g.phase,'finished')})
+
+test('either player can end a room without changing scores or board',()=>{
+  for (const mark of ['X','O']) {
+    const original=playMove(createGame('A',10,'B'),'X',0)
+    const g=leaveGame(original,mark)
+    assert.equal(g.phase,'abandoned');assert.equal(g.leftBy,mark)
+    assert.deepEqual(g.board,original.board);assert.deepEqual(g.score,original.score)
+    assert.equal(leaveGame(g,mark==='X'?'O':'X'),g)
+    assert.throws(()=>playMove(g,'O',1));assert.throws(()=>nextRound(g));assert.throws(()=>rematch(g));assert.throws(()=>addMessage(g,'O','hi','1'))
+  }
+  assert.equal(leaveGame(createGame('A',10),'X').phase,'abandoned')
+  assert.throws(()=>leaveGame(createGame('A',10),'O'))
+})

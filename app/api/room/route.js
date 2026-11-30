@@ -1,7 +1,7 @@
 import { randomBytes, randomInt, createHash } from 'node:crypto'
 import { NextResponse } from 'next/server'
 import { roomsCollection } from '../../../lib/db.js'
-import { createGame, cleanName, playMove, nextRound, rematch, addMessage, gameError } from '../../../lib/game.js'
+import { createGame, cleanName, playMove, nextRound, rematch, addMessage, leaveGame, gameError } from '../../../lib/game.js'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -71,12 +71,18 @@ export async function POST(request) {
       if (!result.modifiedCount) throw gameError('Room changed. Try joining again.', 409)
       return response({ code, version: room.version + 1, match: 0, game, mark: 'O', token: secret })
     }
-    if (!['move', 'next', 'rematch', 'chat'].includes(body.action)) throw gameError('Unknown action.')
+    if (!['move', 'next', 'rematch', 'chat', 'leave'].includes(body.action)) throw gameError('Unknown action.')
     for (let attempt = 0; attempt < 6; attempt++) {
       const room = await load(rooms, code)
       const mark = identify(room, body.token)
+      if (room.game.phase === 'abandoned') {
+        if (body.action === 'leave') return response({ ...publicRoom(room), mark })
+        throw gameError('This room has ended because a player left.', 409)
+      }
       let game
-      if (body.action === 'move') {
+      if (body.action === 'leave') {
+        game = leaveGame(room.game, mark)
+      } else if (body.action === 'move') {
         if (body.round !== room.game.round || body.ply !== room.game.board.filter(Boolean).length || body.match !== (room.match || 0)) throw gameError('The board changed. Try again.', 409)
         game = playMove(room.game, mark, body.index)
       } else if (body.action === 'chat') {
